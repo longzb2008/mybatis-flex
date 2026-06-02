@@ -135,6 +135,38 @@ public class ClickhouseDialectImpl extends CommonsDialectImpl {
     }
 
     /**
+     * 根据主键删除
+     *
+     * @param schema
+     * @param tableName
+     * @param primaryKeys
+     * @return
+     */
+    @Override
+    public String forDeleteReturningById(String schema, String tableName, String[] primaryKeys) {
+        //eg: ALTER TABLE test  DELETE WHERE CUSERID = ?
+        String table = getRealTable(tableName, OperateType.DELETE);
+        StringBuilder sql = new StringBuilder();
+
+        sql.append(ALTER_TABLE);
+        if (StringUtil.hasText(schema)) {
+            sql.append(wrap(getRealSchema(schema, table, OperateType.DELETE))).append(REFERENCE);
+        }
+        sql.append(wrap(table));
+        sql.append(CK_DELETE);
+        sql.append(WHERE);
+        for (int i = 0; i < primaryKeys.length; i++) {
+            if (i > 0) {
+                sql.append(AND);
+            }
+            sql.append(wrap(primaryKeys[i])).append(EQUALS_PLACEHOLDER);
+        }
+        sql.append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
+        prepareAuth(schema, table, sql, OperateType.DELETE);
+        return sql.toString();
+    }
+
+    /**
      * 根据查询更新
      *
      * @param queryWrapper
@@ -313,6 +345,75 @@ public class ClickhouseDialectImpl extends CommonsDialectImpl {
         return sql.toString();
     }
 
+    /**
+     * 实体 根据主键批量删除及逻辑删除
+     *
+     * @param tableInfo
+     * @param primaryValues
+     * @return
+     */
+    @Override
+    public String forDeleteEntityBatchReturningByIds(TableInfo tableInfo, Object[] primaryValues) {
+        //eg: ALTER TABLE test  UPDATE DR = ?  WHERE CUSERID = ?
+        String logicDeleteColumn = tableInfo.getLogicDeleteColumnOrSkip();
+        Object[] tenantIdArgs = tableInfo.buildTenantIdArgs();
+
+        // 正常删除
+        if (StringUtil.noText(logicDeleteColumn)) {
+            String deleteSQL = forDeleteBatchByIds(tableInfo.getSchema(), tableInfo.getTableName(), tableInfo.getPrimaryColumns(), primaryValues);
+
+            // 多租户
+            if (ArrayUtil.isNotEmpty(tenantIdArgs)) {
+                deleteSQL = deleteSQL.replace(WHERE, WHERE + BRACKET_LEFT) + BRACKET_RIGHT;
+                deleteSQL = tableInfo.buildTenantCondition(deleteSQL, tenantIdArgs, this);
+            }
+            return deleteSQL;
+        }
+
+        StringBuilder sql = new StringBuilder();
+        sql.append(ALTER_TABLE);
+        sql.append(tableInfo.getWrapSchemaAndTableName(this, OperateType.UPDATE));
+        sql.append(CK_UPDATE).append(buildLogicDeletedSet(logicDeleteColumn, tableInfo));
+        sql.append(WHERE);
+        sql.append(BRACKET_LEFT);
+
+        String[] primaryKeys = tableInfo.getPrimaryColumns();
+
+        // 多主键的场景
+        if (primaryKeys.length > 1) {
+            for (int i = 0; i < primaryValues.length / primaryKeys.length; i++) {
+                if (i > 0) {
+                    sql.append(OR);
+                }
+                sql.append(BRACKET_LEFT);
+                for (int j = 0; j < primaryKeys.length; j++) {
+                    if (j > 0) {
+                        sql.append(AND);
+                    }
+                    sql.append(wrap(primaryKeys[j])).append(EQUALS_PLACEHOLDER);
+                }
+                sql.append(BRACKET_RIGHT);
+            }
+        }
+        // 单主键
+        else {
+            sql.append(wrap(primaryKeys[0])).append(IN).append(BRACKET_LEFT);
+            for (int i = 0; i < primaryValues.length; i++) {
+                if (i > 0) {
+                    sql.append(DELIMITER);
+                }
+                sql.append(PLACEHOLDER);
+            }
+            sql.append(BRACKET_RIGHT);
+        }
+
+        sql.append(BRACKET_RIGHT).append(AND).append(buildLogicNormalCondition(logicDeleteColumn, tableInfo)).append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
+
+        tableInfo.buildTenantCondition(sql, tenantIdArgs, this);
+        prepareAuth(tableInfo, sql, OperateType.DELETE);
+        return sql.toString();
+    }
+
     @Override
     public String buildDeleteSql(QueryWrapper queryWrapper) {
         //eg: ALTER TABLE test  DELETE WHERE CUSERID = ?
@@ -391,6 +492,40 @@ public class ClickhouseDialectImpl extends CommonsDialectImpl {
         return sqlBuilder.toString();
     }
 
+    @Override
+    public String forDeleteEntityBatchReturningByQuery(TableInfo tableInfo, QueryWrapper queryWrapper) {
+        String logicDeleteColumn = tableInfo.getLogicDeleteColumnOrSkip();
+
+        // 正常删除
+        if (StringUtil.noText(logicDeleteColumn)) {
+            return forDeleteByQuery(queryWrapper);
+        }
+
+        prepareAuth(queryWrapper, OperateType.DELETE);
+        // 逻辑删除
+        List<QueryTable> queryTables = CPI.getQueryTables(queryWrapper);
+        List<QueryTable> joinTables = CPI.getJoinTables(queryWrapper);
+        List<QueryTable> allTables = CollectionUtil.merge(queryTables, joinTables);
+
+        // ignore selectColumns
+        //eg: ALTER TABLE test  UPDATE DR = ?  WHERE CUSERID = ?
+        StringBuilder sqlBuilder = new StringBuilder(ALTER_TABLE).append(forHint(CPI.getHint(queryWrapper)));
+        sqlBuilder.append(tableInfo.getWrapSchemaAndTableName(this, OperateType.DELETE));
+        sqlBuilder.append(CK_UPDATE).append(buildLogicDeletedSet(logicDeleteColumn, tableInfo));
+
+
+        buildJoinSql(sqlBuilder, queryWrapper, allTables, OperateType.DELETE);
+        buildWhereSql(sqlBuilder, queryWrapper, allTables, false);
+        buildGroupBySql(sqlBuilder, queryWrapper, allTables);
+        buildHavingSql(sqlBuilder, queryWrapper, allTables);
+
+        // ignore orderBy and limit
+        // buildOrderBySql(sqlBuilder, queryWrapper)
+        // buildLimitSql(sqlBuilder, queryWrapper)
+        buildReturning(sqlBuilder);
+        return sqlBuilder.toString();
+    }
+
 
     @Override
     public String forUpdateEntity(TableInfo tableInfo, Object entity, boolean ignoreNulls) {
@@ -461,6 +596,74 @@ public class ClickhouseDialectImpl extends CommonsDialectImpl {
     }
 
     @Override
+    public String forUpdateEntityReturning(TableInfo tableInfo, Object entity, boolean ignoreNulls) {
+        //eg: ALTER TABLE test  UPDATE AGE = ?  WHERE CUSERID = ?
+        StringBuilder sql = new StringBuilder();
+
+        Set<String> updateColumns = tableInfo.obtainUpdateColumns(entity, ignoreNulls, false);
+        Map<String, RawValue> rawValueMap = tableInfo.obtainUpdateRawValueMap(entity);
+        String[] primaryKeys = tableInfo.getPrimaryColumns();
+
+        sql.append(ALTER_TABLE)
+                .append(tableInfo.getWrapSchemaAndTableName(this, OperateType.UPDATE))
+                .append(CK_UPDATE);
+
+        StringJoiner stringJoiner = new StringJoiner(DELIMITER);
+
+        for (String updateColumn : updateColumns) {
+            if (rawValueMap.containsKey(updateColumn)) {
+                stringJoiner.add(wrap(updateColumn) + EQUALS + rawValueMap.get(updateColumn).toSql(this));
+            } else {
+                stringJoiner.add(wrap(updateColumn) + EQUALS_PLACEHOLDER);
+            }
+        }
+
+        Map<String, String> onUpdateColumns = tableInfo.getOnUpdateColumns();
+        if (onUpdateColumns != null && !onUpdateColumns.isEmpty()) {
+            onUpdateColumns.forEach((column, value) -> stringJoiner.add(wrap(column) + EQUALS + value));
+        }
+
+        // 乐观锁字段
+        String versionColumn = tableInfo.getVersionColumn();
+        if (StringUtil.hasText(tableInfo.getOptimisticLockColumnOrSkip())) {
+            stringJoiner.add(wrap(versionColumn) + EQUALS + wrap(versionColumn) + " + 1 ");
+        }
+
+        sql.append(stringJoiner);
+
+        sql.append(WHERE);
+        for (int i = 0; i < primaryKeys.length; i++) {
+            if (i > 0) {
+                sql.append(AND);
+            }
+            sql.append(wrap(primaryKeys[i])).append(EQUALS_PLACEHOLDER);
+        }
+
+        // 逻辑删除条件，已删除的数据不能被修改
+        String logicDeleteColumn = tableInfo.getLogicDeleteColumnOrSkip();
+        if (StringUtil.hasText(logicDeleteColumn)) {
+            sql.append(AND).append(buildLogicNormalCondition(logicDeleteColumn, tableInfo));
+        }
+
+
+        // 租户ID字段
+        Object[] tenantIdArgs = tableInfo.buildTenantIdArgs();
+        tableInfo.buildTenantCondition(sql, tenantIdArgs, this);
+
+        // 乐观锁条件
+        if (StringUtil.hasText(versionColumn)) {
+            Object versionValue = tableInfo.buildColumnSqlArg(entity, versionColumn);
+            if (versionValue == null) {
+                throw FlexExceptions.wrap(LocalizedFormats.ENTITY_VERSION_NULL, entity);
+            }
+            sql.append(AND).append(wrap(versionColumn)).append(EQUALS).append(versionValue);
+        }
+        sql.append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
+        prepareAuth(tableInfo, sql, OperateType.UPDATE);
+        return sql.toString();
+    }
+
+    @Override
     public String forUpdateEntityByQuery(TableInfo tableInfo, Object entity, boolean ignoreNulls, QueryWrapper queryWrapper) {
         //eg: ALTER TABLE test  UPDATE DR = ?  WHERE CUSERID = ?
         prepareAuth(queryWrapper, OperateType.UPDATE);
@@ -523,6 +726,73 @@ public class ClickhouseDialectImpl extends CommonsDialectImpl {
             }
         }
 
+        return sqlBuilder.toString();
+    }
+
+
+    @Override
+    public String forUpdateEntityReturningByQuery(TableInfo tableInfo, Object entity, boolean ignoreNulls, QueryWrapper queryWrapper) {
+        //eg: ALTER TABLE test  UPDATE DR = ?  WHERE CUSERID = ?
+        prepareAuth(queryWrapper, OperateType.UPDATE);
+        StringBuilder sqlBuilder = new StringBuilder();
+
+        Set<String> updateColumns = tableInfo.obtainUpdateColumns(entity, ignoreNulls, true);
+        Map<String, RawValue> rawValueMap = tableInfo.obtainUpdateRawValueMap(entity);
+
+        sqlBuilder.append(ALTER_TABLE).append(forHint(CPI.getHint(queryWrapper)));
+        sqlBuilder.append(tableInfo.getWrapSchemaAndTableName(this, OperateType.UPDATE));
+
+        List<QueryTable> queryTables = CPI.getQueryTables(queryWrapper);
+        buildJoinSql(sqlBuilder, queryWrapper, queryTables, OperateType.UPDATE);
+
+        sqlBuilder.append(CK_UPDATE);
+
+        StringJoiner stringJoiner = new StringJoiner(DELIMITER);
+
+        for (String modifyAttr : updateColumns) {
+            if (rawValueMap.containsKey(modifyAttr)) {
+                stringJoiner.add(wrap(modifyAttr) + EQUALS + rawValueMap.get(modifyAttr).toSql(this));
+            } else {
+                stringJoiner.add(wrap(modifyAttr) + EQUALS_PLACEHOLDER);
+            }
+        }
+
+
+        Map<String, String> onUpdateColumns = tableInfo.getOnUpdateColumns();
+        if (onUpdateColumns != null && !onUpdateColumns.isEmpty()) {
+            onUpdateColumns.forEach((column, value) -> stringJoiner.add(wrap(column) + EQUALS + value));
+        }
+
+        // 乐观锁字段
+        String versionColumn = tableInfo.getVersionColumn();
+        if (StringUtil.hasText(tableInfo.getOptimisticLockColumnOrSkip())) {
+            stringJoiner.add(wrap(versionColumn) + EQUALS + wrap(versionColumn) + " + 1 ");
+        }
+
+        sqlBuilder.append(stringJoiner);
+
+
+        buildWhereSql(sqlBuilder, queryWrapper, queryTables, false);
+        buildGroupBySql(sqlBuilder, queryWrapper, queryTables);
+        buildHavingSql(sqlBuilder, queryWrapper, queryTables);
+
+        // ignore orderBy and limit
+        buildOrderBySql(sqlBuilder, queryWrapper, queryTables);
+
+        Long limitRows = CPI.getLimitRows(queryWrapper);
+        Long limitOffset = CPI.getLimitOffset(queryWrapper);
+        if (limitRows != null || limitOffset != null) {
+            sqlBuilder = buildLimitOffsetSql(sqlBuilder, queryWrapper, limitRows, limitOffset);
+        }
+
+
+        List<String> endFragments = CPI.getEndFragments(queryWrapper);
+        if (CollectionUtil.isNotEmpty(endFragments)) {
+            for (String endFragment : endFragments) {
+                sqlBuilder.append(BLANK).append(endFragment);
+            }
+        }
+        sqlBuilder.append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
         return sqlBuilder.toString();
     }
 }

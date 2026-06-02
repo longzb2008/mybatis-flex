@@ -64,6 +64,15 @@ public class RowMapperInvoker {
         return execute(mapper -> mapper.insertBySql(sql, args));
     }
 
+    public List<Row> insertReturning(String schema, String tableName, Row row) {
+        return execute(mapper -> mapper.insertReturning(schema, tableName, row));
+    }
+
+
+    public List<Row> insertBySqlReturning(String sql, Object... args) {
+        return execute(mapper -> mapper.insertBySqlReturning(sql, args));
+    }
+
     public int insertBatchWithFirstRowColumns(String schema, String tableName, List<Row> rows) {
         return execute(mapper -> mapper.insertBatchWithFirstRowColumns(schema, tableName, rows));
     }
@@ -200,6 +209,15 @@ public class RowMapperInvoker {
     public List<Row> selectAll(String schema, String tableName) {
         return execute(mapper -> mapper.selectAll(schema, tableName));
     }
+
+    public int returningBySql(String sql, Object... args) {
+        return execute(mapper -> mapper.returningBySql(sql, args));
+    }
+
+    public List<Row> returningAll(String schema) {
+        return execute(mapper -> mapper.returningAll(schema));
+    }
+
 
     public Map selectFirstAndSecondColumnsAsMapByQuery(String schema, String tableName, QueryWrapper queryWrapper) {
         return execute(mapper -> mapper.selectFirstAndSecondColumnsAsMapByQuery(schema, tableName, queryWrapper));

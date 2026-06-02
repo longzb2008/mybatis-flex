@@ -34,6 +34,14 @@ class ModifyAttrsRecordHandler implements MethodHandler {
         return updates;
     }
 
+    private final StringBuffer returnings = new StringBuffer();
+
+    public StringBuffer getReturnings() {
+        return returnings;
+    }
+
+
+
     @Override
     public Object invoke(Object self, Method originalMethod, Method proxyMethod, Object[] args) throws Throwable {
 
@@ -53,6 +61,22 @@ class ModifyAttrsRecordHandler implements MethodHandler {
 
             //用 fw.getField().getName() 的原因是 property 可能获取的内容不正确，比如 ID 会得到的内容为 iD
             updates.put(fw == null ? property : fw.getField().getName(), args[0]);
+        }
+        if (methodName.startsWith("returning")
+            && methodName.length() > 9
+            && Character.isUpperCase(methodName.charAt(9))
+            && originalMethod.getParameterCount() == 1) {
+
+            String property = StringUtil.firstCharToLowerCase(originalMethod.getName().substring(9));
+
+            //标识 @Column(ignore=true) 的字段，不去更新
+            FieldWrapper fw = FieldWrapper.of(originalMethod.getDeclaringClass(), property);
+            if (fw != null && fw.isIgnore()) {
+                return proxyMethod.invoke(self, args);
+            }
+
+            //用 fw.getField().getName() 的原因是 property 可能获取的内容不正确，比如 ID 会得到的内容为 iD
+            returnings.append( property);
         }
 
         return proxyMethod.invoke(self, args);

@@ -46,36 +46,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
-import static com.mybatisflex.core.constant.SqlConsts.AND;
-import static com.mybatisflex.core.constant.SqlConsts.IN;
-import static com.mybatisflex.core.constant.SqlConsts.ASTERISK;
-import static com.mybatisflex.core.constant.SqlConsts.BLANK;
-import static com.mybatisflex.core.constant.SqlConsts.BRACKET_LEFT;
-import static com.mybatisflex.core.constant.SqlConsts.BRACKET_RIGHT;
-import static com.mybatisflex.core.constant.SqlConsts.DELETE;
-import static com.mybatisflex.core.constant.SqlConsts.DELETE_FROM;
-import static com.mybatisflex.core.constant.SqlConsts.DELIMITER;
-import static com.mybatisflex.core.constant.SqlConsts.DUAL;
-import static com.mybatisflex.core.constant.SqlConsts.EMPTY;
-import static com.mybatisflex.core.constant.SqlConsts.EQUALS;
-import static com.mybatisflex.core.constant.SqlConsts.EQUALS_PLACEHOLDER;
-import static com.mybatisflex.core.constant.SqlConsts.FROM;
-import static com.mybatisflex.core.constant.SqlConsts.GROUP_BY;
-import static com.mybatisflex.core.constant.SqlConsts.HAVING;
-import static com.mybatisflex.core.constant.SqlConsts.HINT_END;
-import static com.mybatisflex.core.constant.SqlConsts.HINT_START;
-import static com.mybatisflex.core.constant.SqlConsts.INSERT_INTO;
-import static com.mybatisflex.core.constant.SqlConsts.OR;
-import static com.mybatisflex.core.constant.SqlConsts.ORDER_BY;
-import static com.mybatisflex.core.constant.SqlConsts.PLACEHOLDER;
-import static com.mybatisflex.core.constant.SqlConsts.REFERENCE;
-import static com.mybatisflex.core.constant.SqlConsts.SELECT;
-import static com.mybatisflex.core.constant.SqlConsts.SELECT_ALL_FROM;
-import static com.mybatisflex.core.constant.SqlConsts.SEMICOLON;
-import static com.mybatisflex.core.constant.SqlConsts.SET;
-import static com.mybatisflex.core.constant.SqlConsts.UPDATE;
-import static com.mybatisflex.core.constant.SqlConsts.VALUES;
-import static com.mybatisflex.core.constant.SqlConsts.WHERE;
+import static com.mybatisflex.core.constant.SqlConsts.*;
 
 /**
  * 通用的方言设计，其他方言可以继承于当前 CommonsDialectImpl
@@ -151,6 +122,42 @@ public class CommonsDialectImpl implements IDialect {
         return sql.toString();
     }
 
+    @Override
+    public String forInsertRowReturning(String schema, String tableName, Row row) {
+        StringBuilder fields = new StringBuilder();
+        StringBuilder paramsOrPlaceholder = new StringBuilder();
+
+        // 插入数据时，可能包含主键
+        Set<String> modifyAttrs = RowCPI.getInsertAttrs(row);
+        int index = 0;
+        for (String attr : modifyAttrs) {
+            fields.append(wrap(attr));
+
+            Object value = row.get(attr);
+            if (value instanceof RawValue) {
+                paramsOrPlaceholder.append(((RawValue) value).toSql(this));
+            } else {
+                paramsOrPlaceholder.append(PLACEHOLDER);
+            }
+            if (index != modifyAttrs.size() - 1) {
+                fields.append(DELIMITER);
+                paramsOrPlaceholder.append(DELIMITER);
+            }
+            index++;
+        }
+
+        String table = getRealTable(tableName, OperateType.INSERT);
+        StringBuilder sql = new StringBuilder();
+        sql.append(INSERT_INTO);
+        if (StringUtil.hasText(schema)) {
+            sql.append(wrap(getRealSchema(schema, table, OperateType.INSERT))).append(REFERENCE);
+        }
+        sql.append(wrap(table));
+        sql.append(BRACKET_LEFT).append(fields).append(BRACKET_RIGHT);
+        sql.append(VALUES).append(BRACKET_LEFT).append(paramsOrPlaceholder).append(BRACKET_RIGHT).append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
+        return sql.toString();
+    }
+
 
     @Override
     public String forInsertBatchWithFirstRowColumns(String schema, String tableName, List<Row> rows) {
@@ -207,6 +214,28 @@ public class CommonsDialectImpl implements IDialect {
             }
             sql.append(wrap(primaryKeys[i])).append(EQUALS_PLACEHOLDER);
         }
+        prepareAuth(schema, table, sql, OperateType.DELETE);
+        return sql.toString();
+    }
+
+    @Override
+    public String forDeleteReturningById(String schema, String tableName, String[] primaryKeys) {
+        assertPrimaryKeysNotEmpty(primaryKeys);
+        String table = getRealTable(tableName, OperateType.DELETE);
+        StringBuilder sql = new StringBuilder();
+        sql.append(DELETE_FROM);
+        if (StringUtil.hasText(schema)) {
+            sql.append(wrap(getRealSchema(schema, table, OperateType.DELETE))).append(REFERENCE);
+        }
+        sql.append(wrap(table));
+        sql.append(WHERE);
+        for (int i = 0; i < primaryKeys.length; i++) {
+            if (i > 0) {
+                sql.append(AND);
+            }
+            sql.append(wrap(primaryKeys[i])).append(EQUALS_PLACEHOLDER);
+        }
+        sql.append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
         prepareAuth(schema, table, sql, OperateType.DELETE);
         return sql.toString();
     }
@@ -538,6 +567,7 @@ public class CommonsDialectImpl implements IDialect {
     }
 
 
+
     @Override
     public String buildDeleteSql(QueryWrapper queryWrapper) {
         List<QueryTable> queryTables = CPI.getQueryTables(queryWrapper);
@@ -636,6 +666,41 @@ public class CommonsDialectImpl implements IDialect {
             .toString();
     }
 
+    @Override
+    public String forInsertEntityReturning(TableInfo tableInfo, Object entity, boolean ignoreNulls) {
+        StringBuilder sql = new StringBuilder();
+        sql.append(INSERT_INTO).append(tableInfo.getWrapSchemaAndTableName(this, OperateType.INSERT));
+
+        String[] insertColumns = tableInfo.obtainInsertColumns(entity, ignoreNulls);
+        Map<String, String> onInsertColumns = tableInfo.getOnInsertColumns();
+
+        Map<String, RawValue> rawValueMap = tableInfo.obtainUpdateRawValueMap(entity);
+
+        StringJoiner sqlFields = new StringJoiner(DELIMITER);
+        StringJoiner sqlValues = new StringJoiner(DELIMITER);
+
+        for (String insertColumn : insertColumns) {
+            sqlFields.add(wrap(insertColumn));
+            if (rawValueMap.containsKey(insertColumn)) {
+                sqlValues.add(rawValueMap.remove(insertColumn).toSql(this));
+            } else if (onInsertColumns != null && onInsertColumns.containsKey(insertColumn)) {
+                sqlValues.add(onInsertColumns.get(insertColumn));
+            } else {
+                sqlValues.add(PLACEHOLDER);
+            }
+        }
+
+        rawValueMap.forEach((k, v) -> {
+            sqlFields.add(wrap(k));
+            sqlValues.add(v.toSql(this));
+        });
+
+        return sql.append(BRACKET_LEFT).append(sqlFields).append(BRACKET_RIGHT)
+            .append(VALUES)
+            .append(BRACKET_LEFT).append(sqlValues).append(BRACKET_RIGHT).append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK)
+            .toString();
+    }
+
 
     @Override
     public String forInsertEntityWithPk(TableInfo tableInfo, Object entity, boolean ignoreNulls) {
@@ -661,6 +726,33 @@ public class CommonsDialectImpl implements IDialect {
         return sql.append(BRACKET_LEFT).append(sqlFields).append(BRACKET_RIGHT)
             .append(VALUES)
             .append(BRACKET_LEFT).append(sqlValues).append(BRACKET_RIGHT)
+            .toString();
+    }
+
+    @Override
+    public String forInsertEntityWithPkReturning(TableInfo tableInfo, Object entity, boolean ignoreNulls) {
+
+        StringBuilder sql = new StringBuilder();
+        sql.append(INSERT_INTO).append(tableInfo.getWrapSchemaAndTableName(this, OperateType.INSERT));
+
+        String[] insertColumns = tableInfo.obtainInsertColumnsWithPk(entity, ignoreNulls);
+        Map<String, String> onInsertColumns = tableInfo.getOnInsertColumns();
+
+        StringJoiner sqlFields = new StringJoiner(DELIMITER);
+        StringJoiner sqlValues = new StringJoiner(DELIMITER);
+
+        for (String insertColumn : insertColumns) {
+            sqlFields.add(wrap(insertColumn));
+            if (onInsertColumns != null && onInsertColumns.containsKey(insertColumn)) {
+                sqlValues.add(onInsertColumns.get(insertColumn));
+            } else {
+                sqlValues.add(PLACEHOLDER);
+            }
+        }
+
+        return sql.append(BRACKET_LEFT).append(sqlFields).append(BRACKET_RIGHT)
+            .append(VALUES)
+            .append(BRACKET_LEFT).append(sqlValues).append(BRACKET_RIGHT).append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK)
             .toString();
     }
 
@@ -733,6 +825,41 @@ public class CommonsDialectImpl implements IDialect {
         return sql.toString();
     }
 
+    @Override
+    public String forDeleteEntityReturningById(TableInfo tableInfo) {
+        String logicDeleteColumn = tableInfo.getLogicDeleteColumnOrSkip();
+        Object[] tenantIdArgs = tableInfo.buildTenantIdArgs();
+
+        String[] primaryKeys = tableInfo.getPrimaryColumns();
+        assertPrimaryKeysNotEmpty(primaryKeys);
+
+        // 正常删除
+        if (StringUtil.noText(logicDeleteColumn)) {
+            String deleteByIdSql = forDeleteReturningById(tableInfo.getSchema(), tableInfo.getTableName(), primaryKeys);
+            return tableInfo.buildTenantCondition(deleteByIdSql, tenantIdArgs, this);
+        }
+
+        // 逻辑删除
+        StringBuilder sql = new StringBuilder();
+        sql.append(UPDATE).append(tableInfo.getWrapSchemaAndTableName(this, OperateType.UPDATE));
+        sql.append(SET).append(buildLogicDeletedSet(logicDeleteColumn, tableInfo));
+        sql.append(WHERE);
+        for (int i = 0; i < primaryKeys.length; i++) {
+            if (i > 0) {
+                sql.append(AND);
+            }
+            sql.append(wrap(primaryKeys[i])).append(EQUALS_PLACEHOLDER);
+        }
+
+        sql.append(AND).append(buildLogicNormalCondition(logicDeleteColumn, tableInfo));
+
+        // 租户ID
+        tableInfo.buildTenantCondition(sql, tenantIdArgs, this);
+        sql.append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
+        prepareAuth(tableInfo, sql, OperateType.DELETE);
+        return sql.toString();
+    }
+
 
     @Override
     public String forDeleteEntityBatchByIds(TableInfo tableInfo, Object[] primaryValues) {
@@ -797,16 +924,74 @@ public class CommonsDialectImpl implements IDialect {
     }
 
     @Override
-    public String forDeleteEntityBatchByQuery(TableInfo tableInfo, QueryWrapper queryWrapper) {
-
+    public String forDeleteEntityBatchReturningByIds(TableInfo tableInfo, Object[] primaryValues) {
         String logicDeleteColumn = tableInfo.getLogicDeleteColumnOrSkip();
+        Object[] tenantIdArgs = tableInfo.buildTenantIdArgs();
 
+        String[] primaryKeys = tableInfo.getPrimaryColumns();
+        assertPrimaryKeysNotEmpty(primaryKeys);
+
+        // 正常删除
+        if (StringUtil.noText(logicDeleteColumn)) {
+            String deleteSQL = forDeleteBatchByIds(tableInfo.getSchema(), tableInfo.getTableName(), primaryKeys, primaryValues);
+
+            // 多租户
+            if (ArrayUtil.isNotEmpty(tenantIdArgs)) {
+                deleteSQL = deleteSQL.replace(WHERE, WHERE + BRACKET_LEFT) + BRACKET_RIGHT;
+                deleteSQL = tableInfo.buildTenantCondition(deleteSQL, tenantIdArgs, this);
+            }
+            return deleteSQL;
+        }
+
+        StringBuilder sql = new StringBuilder();
+        sql.append(UPDATE);
+        sql.append(tableInfo.getWrapSchemaAndTableName(this, OperateType.UPDATE));
+        sql.append(SET).append(buildLogicDeletedSet(logicDeleteColumn, tableInfo));
+        sql.append(WHERE);
+        sql.append(BRACKET_LEFT);
+
+        // 多主键的场景
+        if (primaryKeys.length > 1) {
+            for (int i = 0; i < primaryValues.length / primaryKeys.length; i++) {
+                if (i > 0) {
+                    sql.append(OR);
+                }
+                sql.append(BRACKET_LEFT);
+                for (int j = 0; j < primaryKeys.length; j++) {
+                    if (j > 0) {
+                        sql.append(AND);
+                    }
+                    sql.append(wrap(primaryKeys[j])).append(EQUALS_PLACEHOLDER);
+                }
+                sql.append(BRACKET_RIGHT);
+            }
+        }
+        // 单主键
+        else {
+            sql.append(wrap(primaryKeys[0])).append(IN).append(BRACKET_LEFT);
+            for (int i = 0; i < primaryValues.length; i++) {
+                if (i > 0) {
+                    sql.append(DELIMITER);
+                }
+                sql.append(PLACEHOLDER);
+            }
+            sql.append(BRACKET_RIGHT);
+        }
+
+        sql.append(BRACKET_RIGHT).append(AND).append(buildLogicNormalCondition(logicDeleteColumn, tableInfo)).append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
+
+        tableInfo.buildTenantCondition(sql, tenantIdArgs, this);
+        prepareAuth(tableInfo, sql, OperateType.DELETE);
+        return sql.toString();
+    }
+
+    @Override
+    public String forDeleteEntityBatchByQuery(TableInfo tableInfo, QueryWrapper queryWrapper) {
+        String logicDeleteColumn = tableInfo.getLogicDeleteColumnOrSkip();
         // 正常删除
         if (StringUtil.noText(logicDeleteColumn)) {
             return forDeleteByQuery(queryWrapper);
         }
-
-
         prepareAuth(queryWrapper, OperateType.DELETE);
         // 逻辑删除
         List<QueryTable> queryTables = CPI.getQueryTables(queryWrapper);
@@ -828,6 +1013,36 @@ public class CommonsDialectImpl implements IDialect {
         // buildOrderBySql(sqlBuilder, queryWrapper)
         // buildLimitSql(sqlBuilder, queryWrapper)
 
+        return sqlBuilder.toString();
+    }
+
+    @Override
+    public String forDeleteEntityBatchReturningByQuery(TableInfo tableInfo, QueryWrapper queryWrapper) {
+        String logicDeleteColumn = tableInfo.getLogicDeleteColumnOrSkip();
+        // 正常删除
+        if (StringUtil.noText(logicDeleteColumn)) {
+            return forDeleteByQuery(queryWrapper);
+        }
+        prepareAuth(queryWrapper, OperateType.DELETE);
+        // 逻辑删除
+        List<QueryTable> queryTables = CPI.getQueryTables(queryWrapper);
+        List<QueryTable> joinTables = CPI.getJoinTables(queryWrapper);
+        List<QueryTable> allTables = CollectionUtil.merge(queryTables, joinTables);
+
+        // ignore selectColumns
+        StringBuilder sqlBuilder = new StringBuilder(UPDATE).append(forHint(CPI.getHint(queryWrapper)));
+        sqlBuilder.append(tableInfo.getWrapSchemaAndTableName(this, OperateType.DELETE));
+        sqlBuilder.append(SET).append(buildLogicDeletedSet(logicDeleteColumn, tableInfo));
+
+        buildJoinSql(sqlBuilder, queryWrapper, allTables, OperateType.DELETE);
+        buildWhereSql(sqlBuilder, queryWrapper, allTables, false);
+        buildGroupBySql(sqlBuilder, queryWrapper, allTables);
+        buildHavingSql(sqlBuilder, queryWrapper, allTables);
+
+        // ignore orderBy and limit
+        // buildOrderBySql(sqlBuilder, queryWrapper)
+        // buildLimitSql(sqlBuilder, queryWrapper)
+        buildReturning(sqlBuilder);
         return sqlBuilder.toString();
     }
 
@@ -899,6 +1114,70 @@ public class CommonsDialectImpl implements IDialect {
     }
 
     @Override
+    public String forUpdateEntityReturning(TableInfo tableInfo, Object entity, boolean ignoreNulls) {
+        StringBuilder sql = new StringBuilder();
+
+        Set<String> updateColumns = tableInfo.obtainUpdateColumns(entity, ignoreNulls, false);
+        Map<String, RawValue> rawValueMap = tableInfo.obtainUpdateRawValueMap(entity);
+        String[] primaryKeys = tableInfo.getPrimaryColumns();
+        assertPrimaryKeysNotEmpty(primaryKeys);
+
+        sql.append(UPDATE).append(tableInfo.getWrapSchemaAndTableName(this, OperateType.UPDATE)).append(SET);
+
+        StringJoiner stringJoiner = new StringJoiner(DELIMITER);
+
+        for (String updateColumn : updateColumns) {
+            if (rawValueMap.containsKey(updateColumn)) {
+                stringJoiner.add(wrap(updateColumn) + EQUALS + rawValueMap.get(updateColumn).toSql(this));
+            } else {
+                stringJoiner.add(wrap(updateColumn) + EQUALS_PLACEHOLDER);
+            }
+        }
+
+        Map<String, String> onUpdateColumns = tableInfo.getOnUpdateColumns();
+        if (onUpdateColumns != null && !onUpdateColumns.isEmpty()) {
+            onUpdateColumns.forEach((column, value) -> stringJoiner.add(wrap(column) + EQUALS + value));
+        }
+
+        // 乐观锁字段
+        String versionColumn = tableInfo.getVersionColumn();
+        if (StringUtil.hasText(tableInfo.getOptimisticLockColumnOrSkip())) {
+            stringJoiner.add(wrap(versionColumn) + EQUALS + wrap(versionColumn) + " + 1 ");
+        }
+
+        sql.append(stringJoiner);
+
+        sql.append(WHERE);
+        for (int i = 0; i < primaryKeys.length; i++) {
+            if (i > 0) {
+                sql.append(AND);
+            }
+            sql.append(wrap(primaryKeys[i])).append(EQUALS_PLACEHOLDER);
+        }
+
+        // 逻辑删除条件，已删除的数据不能被修改
+        String logicDeleteColumn = tableInfo.getLogicDeleteColumnOrSkip();
+        if (StringUtil.hasText(logicDeleteColumn)) {
+            sql.append(AND).append(buildLogicNormalCondition(logicDeleteColumn, tableInfo));
+        }
+        // 租户ID字段
+        Object[] tenantIdArgs = tableInfo.buildTenantIdArgs();
+        tableInfo.buildTenantCondition(sql, tenantIdArgs, this);
+
+        // 乐观锁条件
+        if (StringUtil.hasText(tableInfo.getOptimisticLockColumnOrSkip())) {
+            Object versionValue = tableInfo.buildColumnSqlArg(entity, versionColumn);
+            if (versionValue == null) {
+                throw FlexExceptions.wrap(LocalizedFormats.ENTITY_VERSION_NULL, entity);
+            }
+            sql.append(AND).append(wrap(versionColumn)).append(EQUALS).append(versionValue);
+        }
+        sql.append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
+        prepareAuth(tableInfo, sql, OperateType.UPDATE);
+        return sql.toString();
+    }
+
+    @Override
     public String forUpdateEntityByQuery(TableInfo tableInfo, Object entity, boolean ignoreNulls, QueryWrapper queryWrapper) {
         prepareAuth(queryWrapper, OperateType.UPDATE);
         StringBuilder sqlBuilder = new StringBuilder();
@@ -963,6 +1242,69 @@ public class CommonsDialectImpl implements IDialect {
             }
         }
 
+        return sqlBuilder.toString();
+    }
+
+    @Override
+    public String forUpdateEntityReturningByQuery(TableInfo tableInfo, Object entity, boolean ignoreNulls, QueryWrapper queryWrapper) {
+        prepareAuth(queryWrapper, OperateType.UPDATE);
+        StringBuilder sqlBuilder = new StringBuilder();
+
+        Set<String> updateColumns = tableInfo.obtainUpdateColumns(entity, ignoreNulls, true);
+        Map<String, RawValue> rawValueMap = tableInfo.obtainUpdateRawValueMap(entity);
+
+        sqlBuilder.append(UPDATE).append(forHint(CPI.getHint(queryWrapper)));
+        sqlBuilder.append(tableInfo.getWrapSchemaAndTableName(this, OperateType.UPDATE));
+
+        List<QueryTable> queryTables = CPI.getQueryTables(queryWrapper);
+        List<QueryTable> joinTables = CPI.getJoinTables(queryWrapper);
+        List<QueryTable> allTables = CollectionUtil.merge(queryTables, joinTables);
+        buildJoinSql(sqlBuilder, queryWrapper, allTables, OperateType.UPDATE);
+
+        sqlBuilder.append(SET);
+
+        StringJoiner stringJoiner = new StringJoiner(DELIMITER);
+
+        for (String modifyAttr : updateColumns) {
+            if (rawValueMap.containsKey(modifyAttr)) {
+                stringJoiner.add(wrap(modifyAttr) + EQUALS + rawValueMap.get(modifyAttr).toSql(this));
+            } else {
+                stringJoiner.add(wrap(modifyAttr) + EQUALS_PLACEHOLDER);
+            }
+        }
+
+        Map<String, String> onUpdateColumns = tableInfo.getOnUpdateColumns();
+        if (onUpdateColumns != null && !onUpdateColumns.isEmpty()) {
+            onUpdateColumns.forEach((column, value) -> stringJoiner.add(wrap(column) + EQUALS + value));
+        }
+
+        // 乐观锁字段
+        String versionColumn = tableInfo.getVersionColumn();
+        if (StringUtil.hasText(tableInfo.getOptimisticLockColumnOrSkip())) {
+            stringJoiner.add(wrap(versionColumn) + EQUALS + wrap(versionColumn) + " + 1 ");
+        }
+        sqlBuilder.append(stringJoiner);
+
+        buildWhereSql(sqlBuilder, queryWrapper, queryTables, false);
+        buildGroupBySql(sqlBuilder, queryWrapper, queryTables);
+        buildHavingSql(sqlBuilder, queryWrapper, queryTables);
+
+        // ignore orderBy and limit
+        buildOrderBySql(sqlBuilder, queryWrapper, queryTables);
+
+        Long limitRows = CPI.getLimitRows(queryWrapper);
+        Long limitOffset = CPI.getLimitOffset(queryWrapper);
+        if (limitRows != null || limitOffset != null) {
+            sqlBuilder = buildLimitOffsetSql(sqlBuilder, queryWrapper, limitRows, limitOffset);
+        }
+
+        List<String> endFragments = CPI.getEndFragments(queryWrapper);
+        if (CollectionUtil.isNotEmpty(endFragments)) {
+            for (String endFragment : endFragments) {
+                sqlBuilder.append(BLANK).append(endFragment);
+            }
+        }
+        sqlBuilder.append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
         return sqlBuilder.toString();
     }
 
@@ -1117,11 +1459,30 @@ public class CommonsDialectImpl implements IDialect {
         }
     }
 
+    protected void buildReturning(StringBuilder sqlBuilder) {
+        sqlBuilder.append(BLANK).append(RETURNING).append(BLANK).append(ASTERISK);
+    }
+
 
     protected void buildOrderBySql(StringBuilder sqlBuilder, QueryWrapper queryWrapper, List<QueryTable> queryTables) {
         List<QueryOrderBy> orderBys = CPI.getOrderBys(queryWrapper);
         if (orderBys != null && !orderBys.isEmpty()) {
             sqlBuilder.append(ORDER_BY);
+            int index = 0;
+            for (QueryOrderBy orderBy : orderBys) {
+                sqlBuilder.append(orderBy.toSql(queryTables, this));
+                if (index != orderBys.size() - 1) {
+                    sqlBuilder.append(DELIMITER);
+                }
+                index++;
+            }
+        }
+    }
+
+    protected void buildReturningBySql(StringBuilder sqlBuilder, QueryWrapper queryWrapper, List<QueryTable> queryTables) {
+        List<QueryOrderBy> orderBys = CPI.getOrderBys(queryWrapper);
+        if (orderBys != null && !orderBys.isEmpty()) {
+            sqlBuilder.append(RETURNING);
             int index = 0;
             for (QueryOrderBy orderBy : orderBys) {
                 sqlBuilder.append(orderBy.toSql(queryTables, this));

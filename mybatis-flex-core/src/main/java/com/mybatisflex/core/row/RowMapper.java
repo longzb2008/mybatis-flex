@@ -67,6 +67,32 @@ public interface RowMapper {
 
 
     /**
+     * 插入 row 到数据表 </br>
+     * <font color="red">oracle、postgresql 一般都支持，mysql不确定</font>
+     * @param tableName 表名
+     * @param row       数据内容，当设置有主键时，主键会自动填充
+     * @return 执行影响的行数
+     * @see RowSqlProvider#insertReturning(Map)
+     */
+    @InsertProvider(value = RowSqlProvider.class, method = "insert")
+    List<Row> insertReturning(@Param(FlexConsts.SCHEMA_NAME) String schema, @Param(FlexConsts.TABLE_NAME) String tableName, @Param(FlexConsts.ROW) Row row);
+
+
+    /**
+     * 执行 insert sql 语句
+     *
+     * @param sql  insert sql 语句</br>
+     * <font color="red">oracle、postgresql 一般都支持，mysql不确定</font>
+     * @param args 参数
+     * @return 执行影响的行数
+     * @see Db#insertBySql(String, Object...)
+     * @see RowSqlProvider#providerRawSql(Map)
+     */
+    @InsertProvider(value = RowSqlProvider.class, method = RowSqlProvider.METHOD_RAW_SQL)
+    List<Row> insertBySqlReturning(@Param(FlexConsts.SQL) String sql, @Param(FlexConsts.SQL_ARGS) Object... args);
+
+
+    /**
      * 批量插入 rows 到数据表
      * <p>
      * 注意，批量插入中，只会根据第一条 row 数据来构建 Sql 插入字段，若每条数据字段不一致，可能造成个别字段无法插入的情况
@@ -459,5 +485,50 @@ public interface RowMapper {
 
     }
 
+    /////// returning /////
+
+    /**
+     * 执行 insert sql 语句
+     *
+     * @param sql  insert sql 语句
+     * @param args 参数
+     * @return 执行影响的行数
+     * @see Db#returningBySql(String, Object...)
+     * @see RowSqlProvider#providerRawSql(Map)
+     */
+    @SelectProvider(value = RowSqlProvider.class, method = RowSqlProvider.METHOD_RAW_SQL)
+    int returningBySql(@Param(FlexConsts.SQL) String sql, @Param(FlexConsts.SQL_ARGS) Object... args);
+
+    /**
+     * 通过自定义 sql 来返回一个 Row 列表
+     *
+     * @param sql  自定义的 sql
+     * @param args sql 参数
+     * @return row 列表
+     */
+    @SelectProvider(value = RowSqlProvider.class, method = RowSqlProvider.METHOD_RAW_SQL)
+    List<Row> returningListBySql(@Param(FlexConsts.SQL) String sql, @Param(FlexConsts.SQL_ARGS) Object... args);
+
+
+    /**
+     * 根据 queryWrapper 来返回一个 row 列表
+     *
+     * @param schema       模式
+     * @param queryWrapper queryWrapper
+     * @return row 列表
+     * @see RowSqlProvider#returningListByQuery(Map)
+     */
+    @SelectProvider(value = RowSqlProvider.class, method = "returningListByQuery")
+    List<Row> returningListByQuery(@Param(FlexConsts.SCHEMA_NAME) String schema, @Param(FlexConsts.QUERY) QueryWrapper queryWrapper);
+
+    /**
+     * 查询某张表的全部字段数据
+     *
+     * @param schema    模式
+     * @return row 列表
+     */
+    default List<Row> returningAll(String schema) {
+        return returningListByQuery(schema, QueryWrapper.create());
+    }
 
 }

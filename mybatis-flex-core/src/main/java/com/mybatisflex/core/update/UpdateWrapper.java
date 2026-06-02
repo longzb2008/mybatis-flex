@@ -46,6 +46,20 @@ public interface UpdateWrapper<T> extends PropertySetter<UpdateWrapper<T>>, Seri
         return handler.getUpdates();
     }
 
+    default StringBuffer getReturnings() {
+        ModifyAttrsRecordHandler handler = null;
+        if (this instanceof ProxyObject) {
+            handler = (ModifyAttrsRecordHandler) ((ProxyObject) this).getHandler();
+        } else if (this instanceof Proxy) {
+            handler = (ModifyAttrsRecordHandler) ProxyFactory.getHandler((Proxy) this);
+        } else {
+            throw FlexExceptions.wrap("获取实体类代理对象 %s 的字段更新处理器时出错，该对象既不是 ProxyObject 的实例，也不是 Proxy 的实例", this.getClass().getName());
+        }
+        return handler.getReturnings();
+    }
+
+
+
     @Override
     default UpdateWrapper<T> set(String property, Object value, boolean isEffective) {
         if (isEffective) {
@@ -110,6 +124,38 @@ public interface UpdateWrapper<T> extends PropertySetter<UpdateWrapper<T>>, Seri
         if (isEffective) {
             getUpdates().put(LambdaUtil.getFieldName(property), new RawValue(value));
         }
+        return this;
+    }
+
+    default UpdateWrapper<T> returning(String property) {
+        //            TODO 可能是这个
+//            getReturnings().append(property).append(",");
+        getReturnings().append(property);
+        return this;
+    }
+
+    default UpdateWrapper<T> returning(QueryColumn property) {
+        getReturnings().append(property);
+        return this;
+    }
+
+    default <E> UpdateWrapper<T> returning(LambdaGetter<E> property) {
+        getReturnings().append(property);
+        return this;
+    }
+
+    default UpdateWrapper<T> returningRaw(String property) {
+        getReturnings().append(property);
+        return this;
+    }
+
+    default UpdateWrapper<T> returningRaw(QueryColumn property) {
+        getReturnings().append(property);
+        return this;
+    }
+
+    default <E> UpdateWrapper<T> returningRaw(LambdaGetter<E> property) {
+        getReturnings().append(LambdaUtil.getFieldName(property));
         return this;
     }
 

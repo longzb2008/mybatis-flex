@@ -37,7 +37,7 @@ import java.lang.reflect.Type;
  * @since 2023-07-25
  */
 @SuppressWarnings("unchecked")
-public class UpdateChain<T> extends QueryWrapperAdapter<UpdateChain<T>> implements PropertySetter<UpdateChain<T>> {
+public class UpdateChain<T> extends QueryWrapperAdapter<UpdateChain<T>> implements PropertySetter<UpdateChain<T>>,PropertyReturning<UpdateChain<T>> {
 
     private final BaseMapper<T> baseMapper;
     private final T entity;
@@ -132,6 +132,10 @@ public class UpdateChain<T> extends QueryWrapperAdapter<UpdateChain<T>> implemen
         return SqlUtil.toBool(baseMapper.deleteByQuery(this));
     }
 
+    public boolean returning() {
+        return SqlUtil.toBool(baseMapper.updateByQuery(entity, this));
+    }
+
 
     public boolean update() {
         return SqlUtil.toBool(baseMapper.updateByQuery(entity, this));
@@ -148,6 +152,32 @@ public class UpdateChain<T> extends QueryWrapperAdapter<UpdateChain<T>> implemen
         values = ArrayUtil.concat(values, CPI.getValueArray(this));
 
         return SqlUtil.replaceSqlParams(sql, values);
+    }
+
+
+    @Override
+    public UpdateChain<T> returning(String property) {
+        entityWrapper.returning(property);
+        return this;
+    }
+
+    @Override
+    public UpdateChain<T> returning(QueryColumn property) {
+        entityWrapper.returning(property);
+        return this;
+    }
+
+
+    @Override
+    public UpdateChain<T> returningRaw(String property) {
+        entityWrapper.returning(property);
+        return this;
+    }
+
+    @Override
+    public UpdateChain<T> returningRaw(QueryColumn property) {
+        entityWrapper.returning(property);
+        return this;
     }
 
 }

@@ -26,7 +26,9 @@ import com.mybatisflex.core.table.ColumnInfo;
 import com.mybatisflex.core.table.IdInfo;
 import com.mybatisflex.core.table.TableInfo;
 import com.mybatisflex.core.table.TableInfoFactory;
+import com.mybatisflex.core.update.PropertyReturning;
 import com.mybatisflex.core.update.PropertySetter;
+import com.mybatisflex.core.update.UpdateChain;
 import com.mybatisflex.core.util.FieldWrapper;
 import com.mybatisflex.core.util.LambdaGetter;
 import com.mybatisflex.core.util.SqlUtil;
@@ -43,7 +45,7 @@ import java.util.stream.Collectors;
  * @author 王帅
  * @since 2023-07-22
  */
-public class DbChain extends QueryWrapperAdapter<DbChain> implements PropertySetter<DbChain> {
+public class DbChain extends QueryWrapperAdapter<DbChain> implements PropertySetter<DbChain>, PropertyReturning<DbChain> {
 
     private final String schema;
     private final String tableName;
@@ -305,6 +307,32 @@ public class DbChain extends QueryWrapperAdapter<DbChain> implements PropertySet
         rowPage.setPageSize(page.getPageSize());
         rowPage.setTotalRow(page.getTotalRow());
         return page(rowPage).map(row -> row.toEntity(asType));
+    }
+
+
+    @Override
+    public DbChain returning(String property) {
+        getRow().returning(property);
+        return this;
+    }
+
+    @Override
+    public DbChain returning(QueryColumn property) {
+        getRow().returning(property);
+        return this;
+    }
+
+
+    @Override
+    public DbChain returningRaw(String property) {
+        getRow().returningRaw(property);
+        return this;
+    }
+
+    @Override
+    public DbChain returningRaw(QueryColumn property) {
+        getRow().returningRaw(property);
+        return this;
     }
 
 }

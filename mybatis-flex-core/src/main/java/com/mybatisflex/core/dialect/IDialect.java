@@ -45,7 +45,11 @@ public interface IDialect {
 
     String forInsertRow(String schema, String tableName, Row row);
 
+    String forInsertRowReturning(String schema, String tableName, Row row);
+
     String forInsertBatchWithFirstRowColumns(String schema, String tableName, List<Row> rows);
+
+    String forDeleteReturningById(String schema, String tableName, String[] primaryKeys);
 
     String forDeleteById(String schema, String tableName, String[] primaryKeys);
 
@@ -79,19 +83,33 @@ public interface IDialect {
     //////for entity /////
     String forInsertEntity(TableInfo tableInfo, Object entity, boolean ignoreNulls);
 
+    String forInsertEntityReturning(TableInfo tableInfo, Object entity, boolean ignoreNulls);
+
     String forInsertEntityWithPk(TableInfo tableInfo, Object entity, boolean ignoreNulls);
+
+    String forInsertEntityWithPkReturning(TableInfo tableInfo, Object entity, boolean ignoreNulls);
 
     String forInsertEntityBatch(TableInfo tableInfo, Collection<?> entities);
 
     String forDeleteEntityById(TableInfo tableInfo);
 
+    String forDeleteEntityReturningById(TableInfo tableInfo);
+
     String forDeleteEntityBatchByIds(TableInfo tableInfo, Object[] primaryValues);
+
+    String forDeleteEntityBatchReturningByIds(TableInfo tableInfo, Object[] primaryValues);
 
     String forDeleteEntityBatchByQuery(TableInfo tableInfo, QueryWrapper queryWrapper);
 
+    String forDeleteEntityBatchReturningByQuery(TableInfo tableInfo, QueryWrapper queryWrapper);
+
     String forUpdateEntity(TableInfo tableInfo, Object entity, boolean ignoreNulls);
 
+    String forUpdateEntityReturning(TableInfo tableInfo, Object entity, boolean ignoreNulls);
+
     String forUpdateEntityByQuery(TableInfo tableInfo, Object entity, boolean ignoreNulls, QueryWrapper queryWrapper);
+
+    String forUpdateEntityReturningByQuery(TableInfo tableInfo, Object entity, boolean ignoreNulls, QueryWrapper queryWrapper);
 
     String forSelectOneEntityById(TableInfo tableInfo);
 

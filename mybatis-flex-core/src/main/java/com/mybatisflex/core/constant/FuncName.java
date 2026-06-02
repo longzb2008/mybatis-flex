@@ -146,6 +146,9 @@ public class FuncName {
     public static final String GROUP_CONCAT = "GROUP_CONCAT";
     public static final String STRING_AGG = "STRING_AGG";
     public static final String LISTAGG = "LISTAGG";
+    public static final String UUIDV7 = "UUIDV7";
+    public static final String UUID_EXTRACT_TIMESTAMP = "UUID_EXTRACT_TIMESTAMP";
+    public static final String INTERVAL = "INTERVAL";
 
     private FuncName() {
     }

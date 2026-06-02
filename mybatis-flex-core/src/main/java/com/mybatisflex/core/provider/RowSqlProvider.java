@@ -79,6 +79,24 @@ public class RowSqlProvider {
     }
 
     /**
+     * insert 的 SQL 构建。
+     *
+     * @param params 方法参数
+     * @return SQL 语句
+     * @see RowMapper#insert(String, String, Row)
+     */
+    public static String insertReturning(Map params) {
+        String tableName = ProviderUtil.getTableName(params);
+        String schema = ProviderUtil.getSchemaName(params);
+        Row row = ProviderUtil.getRow(params);
+
+        // 先生成 SQL，再设置参数
+        String sql = DialectFactory.getDialect().forInsertRowReturning(schema, tableName, row);
+        ProviderUtil.setSqlArgs(params, row.obtainInsertValues());
+        return sql;
+    }
+
+    /**
      * insertBatch 的 SQL 构建。
      *
      * @param params 方法参数
@@ -295,6 +313,29 @@ public class RowSqlProvider {
      * @see RowMapper#selectListByQuery(String, String, QueryWrapper)
      */
     public static String selectListByQuery(Map params) {
+        String schema = ProviderUtil.getSchemaName(params);
+        String tableName = ProviderUtil.getTableName(params);
+
+        QueryWrapper queryWrapper = ProviderUtil.getQueryWrapper(params);
+        CPI.setFromIfNecessary(queryWrapper, schema, tableName);
+
+        // 优先构建 sql，再构建参数
+        String sql = DialectFactory.getDialect().forSelectByQuery(queryWrapper);
+
+        Object[] valueArray = CPI.getValueArray(queryWrapper);
+        ProviderUtil.setSqlArgs(params, valueArray);
+
+        return sql;
+    }
+
+    /**
+     * returningListByQuery 的 SQL 构建。
+     *
+     * @param params 方法参数
+     * @return SQL 语句
+     * @see RowMapper#returningListByQuery(String, QueryWrapper)
+     */
+    public static String returningListByQuery(Map params) {
         String schema = ProviderUtil.getSchemaName(params);
         String tableName = ProviderUtil.getTableName(params);
 

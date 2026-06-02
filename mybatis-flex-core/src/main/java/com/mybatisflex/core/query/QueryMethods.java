@@ -1685,6 +1685,32 @@ public class QueryMethods {
     }
 
     /**
+     * 生成一个此时的uuid 数据
+     */
+    public static QueryColumn uuidv7() {
+        return new FunctionQueryColumn(UUIDV7);
+    }
+
+    /**
+     * 生成一个 距离 此时一段时间 的 uuidv7 数据
+     * 比如生成一个1天前的uuidv7 或者 30分钟后的 uuidv7 数据
+     */
+    public static QueryColumn uuidv7(String columnD) {
+        StringBuffer sbf = new StringBuffer();
+        sbf.append(INTERVAL).append(columnD);
+        return new FunctionQueryColumn(UUIDV7, sbf.toString());
+    }
+
+
+    /**
+     * 查询传入 uuidv7 值 的所在时间
+     */
+    public static QueryColumn UUID_EXTRACT_TIMESTAMP(String columnD) {
+        return new FunctionQueryColumn(UUID_EXTRACT_TIMESTAMP, columnD);
+    }
+
+
+    /**
      * 计算日期 d 到 0000 年 1 月 1 日的天数。
      */
     public static QueryColumn toDays(QueryColumn columnD) {
@@ -2761,4 +2787,6 @@ public class QueryMethods {
         return new FunctionQueryColumn("DATE", column);
     }
     //endregion === 构建 QueryWrapper 查询 ===
+
+
 }

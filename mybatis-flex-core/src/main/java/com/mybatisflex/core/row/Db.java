@@ -99,6 +99,27 @@ public class Db {
         return invoker().insertBySql(sql, args);
     }
 
+    /**
+     * 往 tableName 插入一条 row 数据
+     *
+     * @param tableName 表名
+     * @param row       数据
+     */
+    public static List<Row> insertReturning(@NonNull String tableName, @NonNull Row row) {
+        return invoker().insertReturning(null, tableName, row);
+    }
+
+
+    /**
+     * 直接编写 sql 插入数据
+     *
+     * @param sql  sql 内容
+     * @param args sql 参数
+     */
+    public static List<Row> insertBySqlReturning(@NonNull String sql, Object... args) {
+        return invoker().insertBySqlReturning(sql, args);
+    }
+
 
     /**
      * 批量插入数据
@@ -1015,6 +1036,24 @@ public class Db {
         return invoker().selectCountByQuery(null, null, queryWrapper);
     }
 
+    /**
+     * 直接编写 sql 插入数据
+     *
+     * @param sql  sql 内容
+     * @param args sql 参数
+     */
+    public static int returningBySql(@NonNull String sql, Object... args) {
+        return invoker().returningBySql(sql, args);
+    }
+
+
+    /**
+     * 返回某张表的所有字段信息
+     *
+     */
+    public static List<Row> returningAll() {
+        return invoker().returningAll(null);
+    }
 
     /**
      * 分页查询

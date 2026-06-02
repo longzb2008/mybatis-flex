@@ -76,6 +76,41 @@ public class EntitySqlProvider {
         return DialectFactory.getDialect().forInsertEntity(tableInfo, entity, ignoreNulls);
     }
 
+    /**
+     * insert 的 SQL 构建。
+     *
+     * @param params  方法参数
+     * @param context 上下文对象
+     * @return SQL 语句
+     * @see com.mybatisflex.core.BaseMapper#insertReturning(Object)
+     */
+    public static String insertReturning(Map params, ProviderContext context) {
+        Object entity = ProviderUtil.getEntity(params);
+
+        FlexAssert.notNull(entity, "entity");
+
+        boolean ignoreNulls = ProviderUtil.isIgnoreNulls(params);
+
+        TableInfo tableInfo = ProviderUtil.getTableInfo(context);
+
+        //设置乐观锁版本字段的初始化数据
+        tableInfo.initVersionValueIfNecessary(entity);
+
+        //设置租户ID
+        tableInfo.initTenantIdIfNecessary(entity);
+
+        //设置逻辑删除字段的出初始化数据
+        tableInfo.initLogicDeleteValueIfNecessary(entity);
+
+        //执行 onInsert 监听器
+        tableInfo.invokeOnInsertListener(entity);
+
+        Object[] values = tableInfo.buildInsertSqlArgs(entity, ignoreNulls);
+        ProviderUtil.setSqlArgs(params, values);
+
+        return DialectFactory.getDialect().forInsertEntityReturning(tableInfo, entity, ignoreNulls);
+    }
+
 
     /**
      * insertWithPk 的 SQL 构建。
@@ -110,6 +145,41 @@ public class EntitySqlProvider {
         ProviderUtil.setSqlArgs(params, values);
 
         return DialectFactory.getDialect().forInsertEntityWithPk(tableInfo, entity, ignoreNulls);
+    }
+
+    /**
+     * insertWithPk 的 SQL 构建。
+     *
+     * @param params  方法参数
+     * @param context 上下文对象
+     * @return SQL 语句
+     * @see com.mybatisflex.core.BaseMapper#insertWithPkReturning(Object, boolean)
+     */
+    public static String insertWithPkReturning(Map params, ProviderContext context) {
+        Object entity = ProviderUtil.getEntity(params);
+
+        FlexAssert.notNull(entity, "entity");
+
+        boolean ignoreNulls = ProviderUtil.isIgnoreNulls(params);
+
+        TableInfo tableInfo = ProviderUtil.getTableInfo(context);
+
+        //设置乐观锁版本字段的初始化数据
+        tableInfo.initVersionValueIfNecessary(entity);
+
+        //设置租户ID
+        tableInfo.initTenantIdIfNecessary(entity);
+
+        //设置逻辑删除字段的出初始化数据
+        tableInfo.initLogicDeleteValueIfNecessary(entity);
+
+        //执行 onInsert 监听器
+        tableInfo.invokeOnInsertListener(entity);
+
+        Object[] values = tableInfo.buildInsertSqlArgsWithPk(entity, ignoreNulls);
+        ProviderUtil.setSqlArgs(params, values);
+
+        return DialectFactory.getDialect().forInsertEntityWithPkReturning(tableInfo, entity, ignoreNulls);
     }
 
 
@@ -170,6 +240,27 @@ public class EntitySqlProvider {
         return DialectFactory.getDialect().forDeleteEntityById(tableInfo);
     }
 
+    /**
+     * deleteById 的 SQL 构建。
+     *
+     * @param params  方法参数
+     * @param context 上下文对象
+     * @return SQL 语句
+     * @see com.mybatisflex.core.BaseMapper#deleteReturningById(Serializable)
+     */
+    public static String deleteReturningById(Map params, ProviderContext context) {
+        Object[] primaryValues = ProviderUtil.getPrimaryValues(params);
+
+        FlexAssert.notEmpty(primaryValues, "primaryValues");
+
+        TableInfo tableInfo = ProviderUtil.getTableInfo(context);
+
+        Object[] allValues = ArrayUtil.concat(primaryValues, tableInfo.buildTenantIdArgs());
+        ProviderUtil.setSqlArgs(params, allValues);
+
+        return DialectFactory.getDialect().forDeleteEntityReturningById(tableInfo);
+    }
+
 
     /**
      * deleteBatchByIds 的 SQL 构建。
@@ -192,6 +283,27 @@ public class EntitySqlProvider {
         return DialectFactory.getDialect().forDeleteEntityBatchByIds(tableInfo, primaryValues);
     }
 
+    /**
+     * deleteBatchByIds 的 SQL 构建。
+     *
+     * @param params  方法参数
+     * @param context 上下文对象
+     * @return SQL 语句
+     * @see com.mybatisflex.core.BaseMapper#deleteBatchReturningByIds(Collection)
+     */
+    public static String deleteBatchReturningByIds(Map params, ProviderContext context) {
+        Object[] primaryValues = ProviderUtil.getPrimaryValues(params);
+
+        FlexAssert.notEmpty(primaryValues, "primaryValues");
+
+        TableInfo tableInfo = ProviderUtil.getTableInfo(context);
+
+        Object[] tenantIdArgs = tableInfo.buildTenantIdArgs();
+        ProviderUtil.setSqlArgs(params, ArrayUtil.concat(primaryValues, tenantIdArgs));
+
+        return DialectFactory.getDialect().forDeleteEntityBatchReturningByIds(tableInfo, primaryValues);
+    }
+
 
     /**
      * deleteByQuery 的 SQL 构建。
@@ -210,6 +322,28 @@ public class EntitySqlProvider {
         tableInfo.appendConditions(null, queryWrapper);
 
         String sql = DialectFactory.getDialect().forDeleteEntityBatchByQuery(tableInfo, queryWrapper);
+        ProviderUtil.setSqlArgs(params, CPI.getValueArray(queryWrapper));
+        return sql;
+    }
+
+
+    /**
+     * deleteReturningByQuery 的 SQL 构建。
+     *
+     * @param params  方法参数
+     * @param context 上下文对象
+     * @return SQL 语句
+     * @see com.mybatisflex.core.BaseMapper#deleteReturningByQuery(QueryWrapper)
+     */
+    public static String deleteReturningByQuery(Map params, ProviderContext context) {
+        QueryWrapper queryWrapper = ProviderUtil.getQueryWrapper(params);
+
+        TableInfo tableInfo = ProviderUtil.getTableInfo(context);
+        CPI.setFromIfNecessary(queryWrapper, tableInfo.getSchema(), tableInfo.getTableName());
+
+        tableInfo.appendConditions(null, queryWrapper);
+
+        String sql = DialectFactory.getDialect().forDeleteEntityBatchReturningByQuery(tableInfo, queryWrapper);
         ProviderUtil.setSqlArgs(params, CPI.getValueArray(queryWrapper));
         return sql;
     }
@@ -246,6 +380,37 @@ public class EntitySqlProvider {
         return DialectFactory.getDialect().forUpdateEntity(tableInfo, entity, ignoreNulls);
     }
 
+    /**
+     * update 的 SQL 构建。
+     *
+     * @param params  方法参数
+     * @param context 上下文对象
+     * @return SQL 语句
+     * @see com.mybatisflex.core.BaseMapper#update(Object, boolean)
+     */
+    public static String updateReturning(Map params, ProviderContext context) {
+        Object entity = ProviderUtil.getEntity(params);
+
+        FlexAssert.notNull(entity, "entity can not be null for execute update");
+
+        boolean ignoreNulls = ProviderUtil.isIgnoreNulls(params);
+
+        TableInfo tableInfo = ProviderUtil.getTableInfo(context);
+
+        //执行 onUpdate 监听器
+        tableInfo.invokeOnUpdateListener(entity);
+
+        Object[] updateValues = tableInfo.buildUpdateSqlArgs(entity, ignoreNulls, false);
+        Object[] primaryValues = tableInfo.buildPkSqlArgs(entity);
+        Object[] tenantIdArgs = tableInfo.buildTenantIdArgs();
+
+        FlexAssert.assertAreNotNull(primaryValues, "The value of primary key must not be null for execute update an entity, entity[%s]", entity);
+
+        ProviderUtil.setSqlArgs(params, ArrayUtil.concat(updateValues, primaryValues, tenantIdArgs));
+
+        return DialectFactory.getDialect().forUpdateEntityReturning(tableInfo, entity, ignoreNulls);
+    }
+
 
     /**
      * updateByQuery 的 SQL 构建。
@@ -275,6 +440,46 @@ public class EntitySqlProvider {
 
         //优先构建 sql，再构建参数
         String sql = DialectFactory.getDialect().forUpdateEntityByQuery(tableInfo, entity, ignoreNulls, queryWrapper);
+
+        Object[] joinValueArray = CPI.getJoinValueArray(queryWrapper);
+        Object[] values = tableInfo.buildUpdateSqlArgs(entity, ignoreNulls, true);
+        Object[] queryParams = CPI.getConditionValueArray(queryWrapper);
+
+        Object[] paramValues = ArrayUtil.concat(joinValueArray, ArrayUtil.concat(values, queryParams));
+
+        ProviderUtil.setSqlArgs(params, paramValues);
+
+        return sql;
+    }
+
+    /**
+     * updateReturningByQuery 的 SQL 构建。
+     *
+     * @param params  方法参数
+     * @param context 上下文对象
+     * @return SQL 语句
+      * @see com.mybatisflex.core.BaseMapper#updateReturningByQuery(Object, boolean, QueryWrapper)
+     */
+    public static String updateReturningByQuery(Map params, ProviderContext context) {
+        Object entity = ProviderUtil.getEntity(params);
+
+        FlexAssert.notNull(entity, "entity can not be null");
+
+        boolean ignoreNulls = ProviderUtil.isIgnoreNulls(params);
+
+        QueryWrapper queryWrapper = ProviderUtil.getQueryWrapper(params);
+        appendTableConditions(context, queryWrapper, false);
+
+        TableInfo tableInfo = ProviderUtil.getTableInfo(context);
+
+        //执行 onUpdate 监听器
+        tableInfo.invokeOnUpdateListener(entity);
+
+        //处理逻辑删除 和 多租户等
+        tableInfo.appendConditions(entity, queryWrapper);
+
+        //优先构建 sql，再构建参数
+        String sql = DialectFactory.getDialect().forUpdateEntityReturningByQuery(tableInfo, entity, ignoreNulls, queryWrapper);
 
         Object[] joinValueArray = CPI.getJoinValueArray(queryWrapper);
         Object[] values = tableInfo.buildUpdateSqlArgs(entity, ignoreNulls, true);
@@ -354,7 +559,6 @@ public class EntitySqlProvider {
 
         return sql;
     }
-
 
     /**
      * selectCountByQuery 的 SQL 构建。

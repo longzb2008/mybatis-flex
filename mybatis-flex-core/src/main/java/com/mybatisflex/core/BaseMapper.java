@@ -111,6 +111,39 @@ public interface BaseMapper<T> {
     int insert(@Param(FlexConsts.ENTITY) @NonNull T entity, @Param(FlexConsts.IGNORE_NULLS) boolean ignoreNulls);
 
     /**
+     * 插入实体类数据，不忽略 {@code null} 值。
+     *
+     * @param entity 实体类
+     * @return 受影响的行数
+     */
+    default T insertReturning(@NonNull T entity) {
+        return insertReturning(entity, false);
+    }
+
+    /**
+     * 插入实体类数据，但是忽略 {@code null} 的数据，只对有值的内容进行插入。
+     * 这样的好处是数据库已经配置了一些默认值，这些默认值才会生效。
+     *
+     * @param entity 实体类
+     * @return 受影响的行数
+     */
+    default T insertSelectiveReturning(@NonNull T entity) {
+        return insertReturning(entity, true);
+    }
+
+    /**
+     * 插入实体类数据。
+     * 使用数据库 RETURNING 语法，插入后直接返回完整实体对象（含数据库生成的默认值、序列等）。
+     *
+     * @param entity      实体类
+     * @param ignoreNulls 是否忽略 {@code null} 值
+     * @return 插入后的实体对象
+     * @see com.mybatisflex.core.provider.EntitySqlProvider#insertReturning(Map, ProviderContext)
+     */
+    @SelectProvider(type = EntitySqlProvider.class, method = "insertReturning")
+    T insertReturning(@Param(FlexConsts.ENTITY) @NonNull T entity, @Param(FlexConsts.IGNORE_NULLS) boolean ignoreNulls);
+
+    /**
      * 插入带有主键的实体类，不忽略 {@code null} 值。
      *
      * @param entity 实体类
@@ -140,6 +173,37 @@ public interface BaseMapper<T> {
      */
     @InsertProvider(type = EntitySqlProvider.class, method = "insertWithPk")
     int insertWithPk(@Param(FlexConsts.ENTITY) @NonNull T entity, @Param(FlexConsts.IGNORE_NULLS) boolean ignoreNulls);
+
+    /**
+     * 插入带有主键的实体类，不忽略 {@code null} 值。
+     *
+     * @param entity 实体类
+     * @return 受影响的行数
+     */
+    default T insertWithPkReturning(@NonNull T entity) {
+        return insertWithPkReturning(entity, false);
+    }
+
+    /**
+     * 插入带有主键的实体类，忽略 {@code null} 值。
+     *
+     * @param entity 实体类
+     * @return 受影响的行数
+     */
+    default T insertSelectiveWithPkReturning(@NonNull T entity) {
+        return insertWithPkReturning(entity, true);
+    }
+
+    /**
+     * 带有主键的插入，此时实体类不会经过主键生成器生成主键。
+     *
+     * @param entity      带有主键的实体类
+     * @param ignoreNulls 是否忽略 {@code null} 值
+     * @return 受影响的行数
+     * @see com.mybatisflex.core.provider.EntitySqlProvider#insertWithPkReturning(Map, ProviderContext)
+     */
+    @SelectProvider(type = EntitySqlProvider.class, method = "insertWithPkReturning")
+    T insertWithPkReturning(@Param(FlexConsts.ENTITY) @NonNull T entity, @Param(FlexConsts.IGNORE_NULLS) boolean ignoreNulls);
 
     /**
      * 批量插入实体类数据，只会根据第一条数据来构建插入的字段内容。
@@ -255,6 +319,43 @@ public interface BaseMapper<T> {
             return update(entity, ignoreNulls);
         }
     }
+
+    /**
+     * 插入或者更新，若主键有值，则更新，若没有主键值，则插入，插入或者更新都不会忽略 {@code null} 值。
+     *
+     * @param entity 实体类
+     * @return 受影响的行数
+     */
+    default T insertOrUpdateReturning(@NonNull T entity) {
+        return insertOrUpdateReturning(entity, false);
+    }
+
+    /**
+     * 插入或者更新，若主键有值，则更新，若没有主键值，则插入，插入或者更新都会忽略 {@code null} 值。
+     *
+     * @param entity 实体类
+     * @return 受影响的行数
+     */
+    default T insertOrUpdateSelectiveReturning(@NonNull T entity) {
+        return insertOrUpdateReturning(entity, true);
+    }
+
+    /**
+     * 插入或者更新，若主键有值，则更新，若没有主键值，则插入。
+     *
+     * @param entity      实体类
+     * @param ignoreNulls 是否忽略 {@code null} 值
+     * @return 受影响的行数
+     */
+    default T insertOrUpdateReturning(@NonNull T entity, boolean ignoreNulls) {
+        TableInfo tableInfo = TableInfoFactory.ofEntityClass(entity.getClass());
+        Object[] pkArgs = tableInfo.buildPkSqlArgs(entity);
+        if (pkArgs.length == 0 || pkArgs[0] == null || (pkArgs[0] instanceof String && StringUtil.noText((String) pkArgs[0]))) {
+            return insertReturning(entity, ignoreNulls);
+        } else {
+            return updateReturning(entity, ignoreNulls);
+        }
+    }
     //endregion === 增（insert） ===
 
     //region === 删（delete） ===
@@ -346,6 +447,74 @@ public interface BaseMapper<T> {
      */
     @DeleteProvider(type = EntitySqlProvider.class, method = "deleteByQuery")
     int deleteByQuery(@Param(FlexConsts.QUERY) @NonNull QueryWrapper queryWrapper);
+
+
+
+
+    /**
+     * 根据实体主键来删除数据。
+     *
+     * @param entity 实体对象，必须包含有主键
+     * @return 修改前的数据列表
+     */
+    default T deleteReturning(@NonNull T entity) {
+        FlexAssert.notNull(entity, "entity can not be null");
+        TableInfo tableInfo = TableInfoFactory.ofEntityClass(entity.getClass());
+        Object[] pkArgs = tableInfo.buildPkSqlArgs(entity);
+        return deleteReturningById(pkArgs);
+    }
+
+    /**
+     * 根据主键删除数据。如果是多个主键的情况下，需要传入数组，例如：{@code new Integer[]{100,101}}。
+     *
+     * @param id 主键数据
+     * @return 修改前的数据列表
+     * @see com.mybatisflex.core.provider.EntitySqlProvider#deleteReturningById(Map, ProviderContext)
+     */
+    @SelectProvider(type = EntitySqlProvider.class, method = "deleteReturningById")
+    T deleteReturningById(@Param(FlexConsts.PRIMARY_VALUE) @NonNull Serializable id);
+
+    /**
+     * 根据多个主键批量删除数据。
+     *
+     * @param ids 主键列表
+     * @return 修改前的数据列表
+     * @see com.mybatisflex.core.provider.EntitySqlProvider#deleteBatchReturningByIds(Map, ProviderContext)
+     */
+    @SelectProvider(type = EntitySqlProvider.class, method = "deleteBatchReturningByIds")
+    List<T> deleteBatchReturningByIds(@Param(FlexConsts.PRIMARY_VALUE) @NonNull Collection<? extends Serializable> ids);
+
+    /**
+     * 根据 Map 构建的条件来删除数据。
+     *
+     * @param whereConditions 条件
+     * @return 修改前的数据列表
+     */
+    default List<T> deleteReturningByMap(@NonNull Map<String, Object> whereConditions) {
+        FlexAssert.notEmpty(whereConditions, "whereConditions");
+        return deleteReturningByQuery(QueryWrapper.create().where(whereConditions));
+    }
+
+    /**
+     * 根据查询条件来删除数据。
+     *
+     * @param whereConditions 条件
+     * @return 修改前的数据列表
+     */
+    default List<T> deleteReturningByCondition(@NonNull QueryCondition whereConditions) {
+        FlexAssert.notNull(whereConditions, "whereConditions");
+        return deleteReturningByQuery(QueryWrapper.create().where(whereConditions));
+    }
+
+    /**
+     * 根据查询条件来删除数据。
+     *
+     * @param queryWrapper 条件
+     * @return 修改前的数据列表
+     * @see com.mybatisflex.core.provider.EntitySqlProvider#deleteReturningByQuery(Map, ProviderContext)
+     */
+    @SelectProvider(type = EntitySqlProvider.class, method = "deleteReturningByQuery")
+    List<T> deleteReturningByQuery(@Param(FlexConsts.QUERY) @NonNull QueryWrapper queryWrapper);
     //endregion === 删（delete） ===
 
     //region === 改（update） ===
@@ -447,9 +616,107 @@ public interface BaseMapper<T> {
         @Param(FlexConsts.IGNORE_NULLS) boolean ignoreNulls,
         @Param(FlexConsts.QUERY) @NonNull QueryWrapper queryWrapper
     );
-    //endregion === 改（update） ===
 
-    //region === 改（update） ===
+
+    /**
+     * 根据主键来更新数据，若实体类属性数据为 {@code null}，该属性不会更新到数据库。
+     *
+     * @param entity 数据内容，必须包含有主键
+     * @return 受影响的行数
+     */
+    default T updateReturning(@NonNull T entity) {
+        return updateReturning(entity, true);
+    }
+
+    /**
+     * 根据主键来更新数据到数据库。
+     *
+     * @param entity      数据内容，必须包含有主键
+     * @param ignoreNulls 是否忽略空内容字段
+     * @return 受影响的行数
+     * @see com.mybatisflex.core.provider.EntitySqlProvider#updateReturning(Map, ProviderContext)
+     */
+    @SelectProvider(type = EntitySqlProvider.class, method = "updateReturning")
+    T updateReturning(@Param(FlexConsts.ENTITY) @NonNull T entity, @Param(FlexConsts.IGNORE_NULLS) boolean ignoreNulls);
+
+
+    /**
+     * 根据 Map 构建的条件来更新数据。
+     *
+     * @param entity          实体类
+     * @param whereConditions 条件
+     * @return 受影响的行数
+     */
+    default T updateReturningByMap(@NonNull T entity, @NonNull Map<String, Object> whereConditions) {
+        FlexAssert.notEmpty(whereConditions, "whereConditions");
+        return updateReturningByQuery(entity, QueryWrapper.create().where(whereConditions));
+    }
+
+    /**
+     * 根据 Map 构建的条件来更新数据。
+     *
+     * @param entity          实体类
+     * @param ignoreNulls     是否忽略 {@code null} 数据
+     * @param whereConditions 条件
+     * @return 受影响的行数
+     */
+    default T updateReturningByMap(@NonNull T entity, boolean ignoreNulls, @NonNull Map<String, Object> whereConditions) {
+        FlexAssert.notEmpty(whereConditions, "whereConditions");
+        return updateReturningByQuery(entity, ignoreNulls, QueryWrapper.create().where(whereConditions));
+    }
+
+    /**
+     * 根据查询条件来更新数据。
+     *
+     * @param entity          实体类
+     * @param whereConditions 条件
+     * @return 受影响的行数
+     */
+    default T updateReturningByCondition(@NonNull T entity, @NonNull QueryCondition whereConditions) {
+        FlexAssert.notNull(whereConditions, "whereConditions");
+        return updateReturningByQuery(entity, QueryWrapper.create().where(whereConditions));
+    }
+
+    /**
+     * 根据查询条件来更新数据。
+     *
+     * @param entity          实体类
+     * @param ignoreNulls     是否忽略 {@code null} 数据
+     * @param whereConditions 条件
+     * @return 受影响的行数
+     */
+    default T updateReturningByCondition(@NonNull T entity, boolean ignoreNulls, @NonNull QueryCondition whereConditions) {
+        FlexAssert.notNull(whereConditions, "whereConditions");
+        return updateReturningByQuery(entity, ignoreNulls, QueryWrapper.create().where(whereConditions));
+    }
+
+    /**
+     * 根据查询条件来更新数据。
+     *
+     * @param entity       实体类
+     * @param queryWrapper 条件
+     * @return 受影响的行数
+     */
+    default T updateReturningByQuery(@NonNull T entity, @NonNull QueryWrapper queryWrapper) {
+        return updateReturningByQuery(entity, true, queryWrapper);
+    }
+
+    /**
+     * 根据查询条件来更新数据。
+     *
+     * @param entity       实体类
+     * @param ignoreNulls  是否忽略空值
+     * @param queryWrapper 条件
+     * @return 受影响的行数
+     * @see com.mybatisflex.core.provider.EntitySqlProvider#updateReturningByQuery(Map, ProviderContext)
+     */
+    @SelectProvider(type = EntitySqlProvider.class, method = "updateReturningByQuery")
+    T updateReturningByQuery(
+        @Param(FlexConsts.ENTITY) @NonNull T entity,
+        @Param(FlexConsts.IGNORE_NULLS) boolean ignoreNulls,
+        @Param(FlexConsts.QUERY) @NonNull QueryWrapper queryWrapper
+    );
+    //endregion === 改（update） ===
 
     /**
      * 根据实体主键查询数据。
